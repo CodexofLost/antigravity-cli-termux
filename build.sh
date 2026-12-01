@@ -83,10 +83,20 @@ detect_compiler() {
     return 0
   fi
 
-  if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
-    local ndk_clang
-    ndk_clang=$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name "aarch64-linux-android*-clang" -print -quit 2>/dev/null)
-    if [[ -n "$ndk_clang" && -x "$ndk_clang" ]]; then
+  if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" ]]; then
+    local ndk_clang="" best_api=999999 candidate base api
+    while IFS= read -r -d '' candidate; do
+      [[ -x "$candidate" ]] || continue
+      base="${candidate##*/}"
+      if [[ "$base" =~ ^aarch64-linux-android([0-9]+)-clang$ ]]; then
+        api=$((10#${BASH_REMATCH[1]}))
+        if (( api >= 24 && api < best_api )); then
+          best_api="$api"
+          ndk_clang="$candidate"
+        fi
+      fi
+    done < <(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name "aarch64-linux-android*-clang" -print0 2>/dev/null)
+    if [[ -n "$ndk_clang" ]]; then
       echo "$ndk_clang"
       return 0
     fi
