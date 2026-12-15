@@ -322,6 +322,66 @@ jobs:
                 timeout --foreground "${INPUT_PACMAN_TIMEOUT_MINUTES}m" pacman "$@"
               }
 
+              repair_pacman_local_db() {
+                local local_db="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/pacman/local"
+                [ -d "$local_db" ] || return 0
+
+                local -A best_dir=()
+                local -A best_ver=()
+                local -A best_has_files=()
+                local dir desc name ver has_files replace cmp
+
+                for dir in "$local_db"/*/; do
+                  [ -d "$dir" ] || continue
+                  dir="${dir%/}"
+                  desc="$dir/desc"
+                  [ -f "$desc" ] || continue
+
+                  name="$(awk "\$0 == \"%NAME%\" {getline; print; exit}" "$desc")"
+                  ver="$(awk "\$0 == \"%VERSION%\" {getline; print; exit}" "$desc")"
+                  [ -n "$name" ] || continue
+
+                  has_files=0
+                  if [ -s "$dir/files" ]; then
+                    has_files=1
+                  fi
+
+                  if [ -z "${best_dir[$name]+x}" ]; then
+                    best_dir["$name"]="$dir"
+                    best_ver["$name"]="$ver"
+                    best_has_files["$name"]="$has_files"
+                    continue
+                  fi
+
+                  replace=0
+                  if command -v vercmp >/dev/null 2>&1; then
+                    cmp="$(vercmp "${ver:-0}" "${best_ver[$name]:-0}" 2>/dev/null || echo 0)"
+                    if [ "$cmp" -gt 0 ]; then
+                      replace=1
+                    elif [ "$cmp" -eq 0 ] && [ "$has_files" -gt "${best_has_files[$name]}" ]; then
+                      replace=1
+                    fi
+                  elif [ "$(printf "%s\n%s\n" "${best_ver[$name]:-0}" "${ver:-0}" | sort -V | tail -n1)" = "$ver" ] && [ "$ver" != "${best_ver[$name]}" ]; then
+                    replace=1
+                  elif [ "$ver" = "${best_ver[$name]}" ] && [ "$has_files" -gt "${best_has_files[$name]}" ]; then
+                    replace=1
+                  fi
+
+                  if [ "$replace" -eq 1 ]; then
+                    echo "Removing duplicate pacman local DB entry: ${best_dir[$name]}" >&2
+                    rm -rf "${best_dir[$name]}"
+                    best_dir["$name"]="$dir"
+                    best_ver["$name"]="$ver"
+                    best_has_files["$name"]="$has_files"
+                  else
+                    echo "Removing duplicate pacman local DB entry: $dir" >&2
+                    rm -rf "$dir"
+                  fi
+                done
+              }
+
+              repair_pacman_local_db
+
               if [ "$INPUT_UPGRADE_SYSTEM" = "true" ]; then
                 run_pacman -Syu --noconfirm
               else
