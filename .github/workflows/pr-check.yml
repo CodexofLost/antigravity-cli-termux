@@ -59,6 +59,9 @@ jobs:
     with:
       packages: |
         clang
+        python
+        curl
+        tar
       exclude-paths: |
         .git
         ./.git
@@ -115,6 +118,9 @@ jobs:
     with:
       packages: |
         clang
+        python
+        curl
+        tar
       exclude-paths: |
         .git
         ./.git
@@ -143,6 +149,9 @@ jobs:
 
         clang "${strict_flags[@]}" -o "bin/agy-clang" lib/agy_helper.c
 
+        echo "Testing native and QEMU launcher selection..."
+        python .github/scripts/launcher-test.py
+
         for source in lib/*.c; do
           [[ -e "$source" ]] || continue
           [[ "$source" == "lib/agy_helper.c" ]] && continue
@@ -163,10 +172,7 @@ jobs:
         curl
         jq
         tar
-        python
         clang
-        glibc
-        glibc-runner
         resolv-conf
       exclude-paths: |
         .git
@@ -185,7 +191,7 @@ jobs:
         ./build.sh
 
         echo "Packaging standalone release archive..."
-        tar -czf antigravity-termux-standalone.tar.gz -C bin agy agy.va39 libtermux-stat-fix.so
+        tar -czf antigravity-termux-standalone.tar.gz -C bin agy agy.bin libtermux-stat-fix.so
 
         if [[ ! -f antigravity-termux-standalone.tar.gz ]]; then
           echo "Error: Release archive antigravity-termux-standalone.tar.gz was not generated." >&2
@@ -196,7 +202,7 @@ jobs:
         tar -tf antigravity-termux-standalone.tar.gz
 
         tar -tzf antigravity-termux-standalone.tar.gz | grep -qE '^agy$' || (echo "Error: Missing agy in release archive!" && exit 1)
-        tar -tzf antigravity-termux-standalone.tar.gz | grep -qE '^agy\.va39$' || (echo "Error: Missing agy.va39 in release archive!" && exit 1)
+        tar -tzf antigravity-termux-standalone.tar.gz | grep -qE '^agy\.bin$' || (echo "Error: Missing agy.bin in release archive!" && exit 1)
         tar -tzf antigravity-termux-standalone.tar.gz | grep -qE '^libtermux-stat-fix\.so$' || (echo "Error: Missing libtermux-stat-fix.so in release archive!" && exit 1)
 
         echo "Archive validation passed successfully."
@@ -211,8 +217,6 @@ jobs:
         ca-certificates
         curl
         tar
-        glibc
-        glibc-runner
         resolv-conf
       exclude-paths: |
         .git
@@ -247,17 +251,17 @@ jobs:
         esac
         FIXTURE
         chmod 0755 "$payload/agy"
-        cp "$payload/agy" "$payload/agy.va39"
+        cp "$payload/agy" "$payload/agy.bin"
         touch "$payload/libtermux-stat-fix.so"
 
-        tar -czf "$archive" -C "$payload" agy agy.va39 libtermux-stat-fix.so
+        tar -czf "$archive" -C "$payload" agy agy.bin libtermux-stat-fix.so
 
         AGY_INSTALL_URL="file://$archive" \
         AGY_INSTALL_SKIP_LAUNCH=1 \
           bash ./install.sh
 
         test -x "$PREFIX/bin/agy"
-        test -x "$PREFIX/bin/agy.va39"
+        test -x "$PREFIX/bin/agy.bin"
         test -f "$PREFIX/lib/libtermux-stat-fix.so"
         "$PREFIX/bin/agy" --version | grep -qx "v0.0.0-ci"
         "$PREFIX/bin/agy" --help | grep -q "agy fixture help"

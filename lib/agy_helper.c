@@ -1,5 +1,4 @@
 #include <arpa/inet.h>
-#include <asm/hwcap.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -12,7 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/auxv.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
@@ -20,10 +18,6 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
-
-#ifndef HWCAP_ATOMICS
-#define HWCAP_ATOMICS (1 << 8)
-#endif
 
 #ifndef PR_SET_CHILD_SUBREAPER
 #define PR_SET_CHILD_SUBREAPER 36
@@ -456,15 +450,15 @@ static int perform_transactional_update(const char *dir, const char *latest_tag)
         "staging_base=\"${TMPDIR:-/data/data/com.termux/files/usr/tmp}\"; "
         "tmp=$(mktemp -d \"$staging_base/agy-update.XXXXXX\") || exit 1; "
         "new_agy=\"$install_dir/.agy.new.$$\"; "
-        "new_payload=\"$install_dir/.agy.va39.new.$$\"; "
+        "new_payload=\"$install_dir/.agy.bin.new.$$\"; "
         "old_agy=\"$install_dir/.agy.old.$$\"; "
-        "old_payload=\"$install_dir/.agy.va39.old.$$\"; committed=0; "
+        "old_payload=\"$install_dir/.agy.bin.old.$$\"; committed=0; "
         "cleanup() { status=$?; trap - EXIT HUP INT TERM; rollback_failed=0; "
         "if [ \"$committed\" -eq 0 ]; then "
         "[ ! -e \"$old_agy\" ] || mv -f \"$old_agy\" \"$install_dir/agy\" || "
         "rollback_failed=1; "
         "[ ! -e \"$old_payload\" ] || "
-        "mv -f \"$old_payload\" \"$install_dir/agy.va39\" || rollback_failed=1; "
+        "mv -f \"$old_payload\" \"$install_dir/agy.bin\" || rollback_failed=1; "
         "fi; "
         "rm -f \"$new_agy\" \"$new_payload\"; "
         "rm -rf \"$tmp\"; "
@@ -487,12 +481,12 @@ static int perform_transactional_update(const char *dir, const char *latest_tag)
         "fi; "
         "tar -tzf \"$tmp/antigravity-termux-standalone.tar.gz\" >/dev/null && "
         "tar -xzf \"$tmp/antigravity-termux-standalone.tar.gz\" -C \"$tmp\" "
-        "agy agy.va39 libtermux-stat-fix.so && "
+        "agy agy.bin libtermux-stat-fix.so && "
         "test -s \"$tmp/agy\" && test -x \"$tmp/agy\" && "
-        "test -s \"$tmp/agy.va39\" && test -x \"$tmp/agy.va39\" && "
+        "test -s \"$tmp/agy.bin\" && test -x \"$tmp/agy.bin\" && "
         "\"$tmp/agy\" --version </dev/null >/dev/null 2>&1 && "
         "install -m 0755 \"$tmp/agy\" \"$new_agy\" && "
-        "install -m 0755 \"$tmp/agy.va39\" \"$new_payload\" && "
+        "install -m 0755 \"$tmp/agy.bin\" \"$new_payload\" && "
         "[ ! -f \"$tmp/libtermux-stat-fix.so\" ] || "
         "install -m 0755 \"$tmp/libtermux-stat-fix.so\" "
         "\"$install_dir/../lib/libtermux-stat-fix.so\" 2>/dev/null || "
@@ -500,8 +494,8 @@ static int perform_transactional_update(const char *dir, const char *latest_tag)
         "\"${PREFIX:-/data/data/com.termux/files/usr}/lib/libtermux-stat-fix.so\" 2>/dev/null || "
         "true; "
         "mv -f \"$install_dir/agy\" \"$old_agy\" && "
-        "mv -f \"$install_dir/agy.va39\" \"$old_payload\" && "
-        "mv -f \"$new_payload\" \"$install_dir/agy.va39\" && "
+        "mv -f \"$install_dir/agy.bin\" \"$old_payload\" && "
+        "mv -f \"$new_payload\" \"$install_dir/agy.bin\" && "
         "mv -f \"$new_agy\" \"$install_dir/agy\" && "
         "committed=1 && { rm -f \"$old_agy\" \"$old_payload\" || :; }",
         dir, latest_tag, get_agy_repo(), get_agy_repo());
@@ -718,20 +712,9 @@ static int fetch_android_dns_property(const char *prop, char *buffer, size_t buf
 
 static int require_resolver_config(const char *prefix) {
     char resolv_path[PATH_MAX];
-    char glibc_resolv_path[PATH_MAX];
-    char glibc_etc_dir[PATH_MAX];
 
     int written = snprintf(resolv_path, sizeof(resolv_path), "%s/etc/resolv.conf", prefix);
     if (written < 0 || written >= (int)sizeof(resolv_path)) {
-        return 0;
-    }
-    written =
-        snprintf(glibc_resolv_path, sizeof(glibc_resolv_path), "%s/glibc/etc/resolv.conf", prefix);
-    if (written < 0 || written >= (int)sizeof(glibc_resolv_path)) {
-        return 0;
-    }
-    written = snprintf(glibc_etc_dir, sizeof(glibc_etc_dir), "%s/glibc/etc", prefix);
-    if (written < 0 || written >= (int)sizeof(glibc_etc_dir)) {
         return 0;
     }
 
@@ -768,16 +751,7 @@ static int require_resolver_config(const char *prefix) {
         }
     }
 
-    // Ensure glibc resolv.conf is linked or synchronized
-    struct stat resolv_st;
-    if (lstat(glibc_resolv_path, &resolv_st) != 0) {
-        if (access(glibc_etc_dir, F_OK) != 0) {
-            (void)mkdir(glibc_etc_dir, 0755);
-        }
-        (void)symlink(resolv_path, glibc_resolv_path);
-    }
-
-    if (access(resolv_path, R_OK) == 0 || access(glibc_resolv_path, R_OK) == 0) {
+    if (access(resolv_path, R_OK) == 0) {
         return 1;
     }
 
@@ -1086,26 +1060,6 @@ static void setup_termux_environment(const char *prefix) {
     ensure_termux_shell_bridge(prefix);
 }
 
-static int resolve_qemu_for_cpu(const char *prefix, char *qemu_path, size_t qemu_path_len,
-                                const char **qemu) {
-    unsigned long hwcap = getauxval(AT_HWCAP);
-
-    *qemu = NULL;
-    if ((hwcap & HWCAP_ATOMICS) != 0) {
-        return 1;
-    }
-
-    int qemu_written = snprintf(qemu_path, qemu_path_len, "%s/bin/qemu-aarch64", prefix);
-    if (qemu_written > 0 && (size_t)qemu_written < qemu_path_len && access(qemu_path, F_OK) == 0) {
-        *qemu = qemu_path;
-        return 1;
-    }
-
-    (void)fprintf(stderr, "[agy-termux] CPU lacks LSE atomics, and qemu-aarch64 was not found.\n");
-    (void)fprintf(stderr, "[agy-termux] You may need to install the qemu-user-aarch64 package.\n");
-    return 0;
-}
-
 static int dispatch_update_command(const char *dir, int argc, char **argv,
                                    const char *prefix_path) {
     if (update_command_requests_help(argc, argv)) {
@@ -1264,8 +1218,16 @@ static int should_use_pty_proxy(int argc, char **argv, int tty_fd) {
     return 1;
 }
 
-static int supervise_engine_process(const char *exec_target, char **new_argv,
-                                    const char *exec_error, int argc, char **argv) {
+static _Noreturn void exec_engine_child(const char *exec_target, char **new_argv) {
+    // NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint)
+    (void)execv(exec_target, new_argv);
+    perror("[agy-termux] execv failed");
+    free(new_argv);
+    _exit(127);
+}
+
+static int supervise_engine_process(const char *exec_target, char **new_argv, int argc,
+                                    char **argv) {
     // Designate this bootstrapper as a subreaper to adopt orphaned grandchildren.
     (void)prctl(PR_SET_CHILD_SUBREAPER, 1UL, 0UL, 0UL, 0UL);
 
@@ -1317,12 +1279,7 @@ static int supervise_engine_process(const char *exec_target, char **new_argv,
                 _exit(1);
             }
 
-            // NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint)
-            if (execv(exec_target, new_argv) == -1) {
-                perror(exec_error);
-                free(new_argv);
-                _exit(127);
-            }
+            exec_engine_child(exec_target, new_argv);
         }
 
         if (child_pid > 0) {
@@ -1594,12 +1551,7 @@ static int supervise_engine_process(const char *exec_target, char **new_argv,
             _exit(1);
         }
 
-        // NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint)
-        if (execv(exec_target, new_argv) == -1) {
-            perror(exec_error);
-            free(new_argv);
-            _exit(127);
-        }
+        exec_engine_child(exec_target, new_argv);
     }
 
     g_child_pid = child_pid;
@@ -1700,21 +1652,11 @@ static int supervise_engine_process(const char *exec_target, char **new_argv,
 
 int main(int argc, char **argv) {
     char exec_path[PATH_MAX];
-    char lib_path[PATH_MAX + 16];
-    char patched_bin[PATH_MAX];
-    char dynamic_loader[PATH_MAX];
+    char payload_bin[PATH_MAX];
     char prefix_path[PATH_MAX];
-    char qemu_path[PATH_MAX];
-    char preload_lib[PATH_MAX];
-    const char *preload = NULL;
     const char *prefix = getenv("PREFIX");
-    const char *loader = NULL;
     const char *dir = NULL;
-    const char *qemu = NULL;
-    const char *exec_target = NULL;
-    const char *exec_error = NULL;
     char **new_argv = NULL;
-    int arg_idx = 0;
     int written = 0;
     ssize_t read_len = 0;
 
@@ -1723,30 +1665,13 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (!resolve_qemu_for_cpu(prefix, qemu_path, sizeof(qemu_path), &qemu)) {
-        return 1;
-    }
     written = snprintf(prefix_path, sizeof(prefix_path), "%s", prefix);
     if (written < 0 || written >= (int)sizeof(prefix_path)) {
         return 1;
     }
-    written = snprintf(dynamic_loader, sizeof(dynamic_loader), "%s/glibc/lib/ld-linux-aarch64.so.1",
-                       prefix_path);
-    if (written < 0 || written >= (int)sizeof(dynamic_loader)) {
-        return 1;
-    }
-    loader = dynamic_loader;
-    exec_target = loader;
-    exec_error = "[agy-termux] execv failed";
 
-    if (access(loader, F_OK) != 0) {
-        (void)fprintf(stderr, "[agy-termux] Missing Termux glibc loader: %s\n", loader);
-        (void)fprintf(stderr,
-                      "[agy-termux] You may need to install the glibc-repo and glibc packages.\n");
-        return 1;
-    }
-
-    // Clear conflicting Android Bionic preloads and search paths.
+    // Clear inherited preloads and library paths before starting the native Bionic engine;
+    // termux-shell-env re-applies Termux preloads cleanly inside spawned subshells.
     unsetenv("LD_PRELOAD");
     unsetenv("LD_LIBRARY_PATH");
 
@@ -1772,54 +1697,25 @@ int main(int argc, char **argv) {
         (void)execv(exec_path, argv);
     }
 
-    // Use only the Termux glibc runtime libraries.
-    written = snprintf(lib_path, sizeof(lib_path), "%s/glibc/lib", prefix_path);
-    if (written < 0 || written >= (int)sizeof(lib_path)) {
+    written = snprintf(payload_bin, sizeof(payload_bin), "%s/agy.bin", dir);
+    if (written < 0 || written >= (int)sizeof(payload_bin)) {
         return 1;
     }
 
-    // Check for glibc libtermux-exec wrapper for standard path rewriting (/bin/sh, /usr/bin/env).
-    written =
-        snprintf(preload_lib, sizeof(preload_lib), "%s/glibc/lib/libtermux-exec.so", prefix_path);
-    if (written > 0 && written < (int)sizeof(preload_lib) && access(preload_lib, R_OK) == 0) {
-        preload = preload_lib;
-    }
-
-    // Construct path to the patched binary
-    written = snprintf(patched_bin, sizeof(patched_bin), "%s/agy.va39", dir);
-    if (written < 0 || written >= (int)sizeof(patched_bin)) {
+    if (access(payload_bin, X_OK) != 0) {
+        (void)fprintf(stderr, "[agy-termux] Missing Antigravity binary: %s\n", payload_bin);
         return 1;
     }
 
-    // We allocate enough space for: qemu + loader + "--library-path" + lib_path
-    // + "--preload" + preload + "--argv0" + "agy" + patched_bin + user args + NULL
-    int new_argc = argc + 10;
-    new_argv = malloc((size_t)new_argc * sizeof(*new_argv));
+    new_argv = malloc((size_t)(argc + 1) * sizeof(*new_argv));
     if (!new_argv) {
         return 1;
     }
-
-    arg_idx = 0;
-    if (qemu) {
-        new_argv[arg_idx++] = (char *)qemu;
-        exec_target = qemu;
-        exec_error = "[agy-termux] execv (qemu) failed";
-    }
-    new_argv[arg_idx++] = (char *)loader;
-    new_argv[arg_idx++] = "--library-path";
-    new_argv[arg_idx++] = lib_path;
-    if (preload) {
-        new_argv[arg_idx++] = "--preload";
-        new_argv[arg_idx++] = (char *)preload;
-    }
-    new_argv[arg_idx++] = "--argv0";
-    new_argv[arg_idx++] = "agy";
-    new_argv[arg_idx++] = patched_bin;
-
+    new_argv[0] = "agy";
     for (int i = 1; i < argc; i++) {
-        new_argv[arg_idx++] = argv[i];
+        new_argv[i] = argv[i];
     }
-    new_argv[arg_idx] = NULL;
+    new_argv[argc] = NULL;
 
-    return supervise_engine_process(exec_target, new_argv, exec_error, argc, argv);
+    return supervise_engine_process(payload_bin, new_argv, argc, argv);
 }

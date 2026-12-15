@@ -1,10 +1,10 @@
 Automated standalone Termux build of the Antigravity CLI v{{VERSION}}.
 
 > [!IMPORTANT]
-> **Twin-Binary Requirement:** The release package contains **two** binaries: `agy` and `agy.va39`.
-> * `agy.va39` is the core patched engine.
-> * `agy` is the native Bionic C bootstrapper.
-> **Always execute the `agy` binary.** It automatically clears conflicts and executes the core engine. You **must** keep both files in the same directory for the bootstrapper to run successfully.
+> **Twin-Binary Requirement:** The release package contains **two** binaries: `agy` and `agy.bin` (plus `libtermux-stat-fix.so`).
+> * `agy.bin` is Google's native `android_arm64` Bionic engine.
+> * `agy` is the native Termux C bootstrapper/supervisor.
+> **Always execute the `agy` binary.** It configures the Termux runtime environment, supervises child processes, and launches `agy.bin`. You **must** keep both files in the same directory.
 
 ### 🔀 Standalone Fork Changelog
 {{FORK_CHANGELOG}}

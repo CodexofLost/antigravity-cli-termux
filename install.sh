@@ -43,15 +43,15 @@ cleanup() {
     if [[ -n "${AGY_BAK:-}" && -f "$AGY_BAK" ]]; then
       mv -f "$AGY_BAK" "$INSTALL_BIN_DIR/agy" || true
     fi
-    if [[ -n "${AGY_VA39_BAK:-}" && -f "$AGY_VA39_BAK" ]]; then
-      mv -f "$AGY_VA39_BAK" "$INSTALL_BIN_DIR/agy.va39" || true
+    if [[ -n "${AGY_BIN_BAK:-}" && -f "$AGY_BIN_BAK" ]]; then
+      mv -f "$AGY_BIN_BAK" "$INSTALL_BIN_DIR/agy.bin" || true
     fi
   else
     if [[ -n "${AGY_BAK:-}" && -f "$AGY_BAK" ]]; then
       rm -f "$AGY_BAK" || true
     fi
-    if [[ -n "${AGY_VA39_BAK:-}" && -f "$AGY_VA39_BAK" ]]; then
-      rm -f "$AGY_VA39_BAK" || true
+    if [[ -n "${AGY_BIN_BAK:-}" && -f "$AGY_BIN_BAK" ]]; then
+      rm -f "$AGY_BIN_BAK" || true
     fi
   fi
 }
@@ -247,25 +247,12 @@ command -v curl >/dev/null 2>&1  || die "curl is required"
 command -v tar  >/dev/null 2>&1  || die "tar is required"
 command -v install >/dev/null 2>&1 || die "install is required"
 
-check_lse() {
-  grep -q "atomics" /proc/cpuinfo
-}
-
-check_qemu() {
-  command -v qemu-aarch64 >/dev/null 2>&1
-}
-
 ensure_dependencies() {
   local needed_pkgs=()
 
   command -v curl >/dev/null 2>&1 || needed_pkgs+=("curl")
   command -v tar >/dev/null 2>&1 || needed_pkgs+=("tar")
   command -v install >/dev/null 2>&1 || needed_pkgs+=("coreutils")
-
-  local glibc_loader="${TERMUX_PREFIX}/glibc/lib/ld-linux-aarch64.so.1"
-  if [[ ! -x "$glibc_loader" ]]; then
-    needed_pkgs+=("glibc")
-  fi
 
   local ca_bundle="${TERMUX_PREFIX}/etc/tls/cert.pem"
   if [[ ! -s "$ca_bundle" ]]; then
@@ -277,11 +264,6 @@ ensure_dependencies() {
     needed_pkgs+=("resolv-conf")
   fi
 
-  local glibc_exec="${TERMUX_PREFIX}/glibc/lib/libtermux-exec.so"
-  if [[ ! -f "$glibc_exec" ]]; then
-    needed_pkgs+=("termux-exec-glibc")
-  fi
-
   local bionic_exec="${TERMUX_PREFIX}/lib/libtermux-exec.so"
   if [[ ! -f "$bionic_exec" ]]; then
     needed_pkgs+=("termux-exec")
@@ -291,25 +273,9 @@ ensure_dependencies() {
   command -v rg >/dev/null 2>&1 || needed_pkgs+=("ripgrep")
   command -v git >/dev/null 2>&1 || needed_pkgs+=("git")
 
-  if ! check_lse && ! check_qemu; then
-    needed_pkgs+=("qemu-user-aarch64")
-  fi
-
   if [[ ${#needed_pkgs[@]} -gt 0 ]]; then
     info "Resolving required Termux packages: ${needed_pkgs[*]}"
     if command -v pkg >/dev/null 2>&1; then
-      pkg install -y glibc-repo 2>/dev/null || true
-
-      # Block TUR false-essential shadow utilities from force-installing 400MB+ bloat
-      # while allowing glibc updates and on-demand glibc package installs.
-      local pref_dir="${TERMUX_PREFIX}/etc/apt/preferences.d"
-      mkdir -p "$pref_dir" 2>/dev/null || true
-      cat << 'EOF' > "${pref_dir}/no-shadow-glibc"
-Package: glibc-runner bash-glibc coreutils-glibc tar-glibc sed-glibc grep-glibc less-glibc findutils-glibc util-linux-glibc xz-utils-glibc bzip2-glibc curl-glibc
-Pin: release *
-Pin-Priority: -1
-EOF
-
       pkg install -y "${needed_pkgs[@]}" 2>/dev/null || true
     fi
   fi
@@ -334,12 +300,6 @@ EOF
 
 ensure_dependencies
 
-GLIBC_LOADER="${TERMUX_PREFIX}/glibc/lib/ld-linux-aarch64.so.1"
-if [[ ! -x "$GLIBC_LOADER" ]]; then
-  die "Missing Termux glibc loader: $GLIBC_LOADER
-You may need to install the glibc-repo and glibc packages, then rerun this installer."
-fi
-
 CA_BUNDLE="${TERMUX_PREFIX}/etc/tls/cert.pem"
 if [[ ! -s "$CA_BUNDLE" ]]; then
   die "Missing Termux CA bundle: $CA_BUNDLE
@@ -351,14 +311,6 @@ if [[ ! -r "$RESOLV_CONF" ]]; then
   die "Missing Termux resolver configuration: $RESOLV_CONF
 You may need to install the resolv-conf package, then rerun this installer:
   pkg install resolv-conf"
-fi
-
-if ! check_lse; then
-  if ! check_qemu; then
-    die "This CPU does not support LSE atomics, and qemu-aarch64 was not found.
-You may need to install the qemu-user-aarch64 package, then rerun this installer."
-  fi
-  ok "LSE Emulation: QEMU enabled"
 fi
 
 ok "Environment: ${ENV_TYPE} (aarch64)"
@@ -376,18 +328,17 @@ tar -xz -C "$EXTRACT_DIR" -f "$TMP" >/dev/null 2>&1 &
 spinner $! "Extracting binaries..." || die
 
 AGY_BAK=""
-AGY_VA39_BAK=""
-STAT_FIX_BAK=""
+AGY_BIN_BAK=""
 if [[ -f "$INSTALL_BIN_DIR/agy" ]]; then
   AGY_BAK="$INSTALL_BIN_DIR/agy.bak.$$"
   mv -f "$INSTALL_BIN_DIR/agy" "$AGY_BAK" || die "Failed to back up existing agy binary from $INSTALL_BIN_DIR"
 fi
-if [[ -f "$INSTALL_BIN_DIR/agy.va39" ]]; then
-  AGY_VA39_BAK="$INSTALL_BIN_DIR/agy.va39.bak.$$"
-  mv -f "$INSTALL_BIN_DIR/agy.va39" "$AGY_VA39_BAK" || die "Failed to back up existing agy.va39 binary from $INSTALL_BIN_DIR"
+if [[ -f "$INSTALL_BIN_DIR/agy.bin" ]]; then
+  AGY_BIN_BAK="$INSTALL_BIN_DIR/agy.bin.bak.$$"
+  mv -f "$INSTALL_BIN_DIR/agy.bin" "$AGY_BIN_BAK" || die "Failed to back up existing agy.bin binary from $INSTALL_BIN_DIR"
 fi
 install -m 0755 "$EXTRACT_DIR/agy" "$INSTALL_BIN_DIR/agy" || die "Failed to install agy binary to $INSTALL_BIN_DIR"
-install -m 0755 "$EXTRACT_DIR/agy.va39" "$INSTALL_BIN_DIR/agy.va39" || die "Failed to install agy.va39 binary to $INSTALL_BIN_DIR"
+install -m 0755 "$EXTRACT_DIR/agy.bin" "$INSTALL_BIN_DIR/agy.bin" || die "Failed to install agy.bin binary to $INSTALL_BIN_DIR"
 if [[ -f "$EXTRACT_DIR/libtermux-stat-fix.so" ]]; then
   mkdir -p "${TERMUX_PREFIX}/lib" 2>/dev/null || true
   install -m 0755 "$EXTRACT_DIR/libtermux-stat-fix.so" "${TERMUX_PREFIX}/lib/libtermux-stat-fix.so" || true
@@ -411,8 +362,8 @@ EOF
 fi
 
 # ── Verify twin-binary ────────────────────────────────────────────────────────
-if [[ ! -f "$INSTALL_BIN_DIR/agy" || ! -f "$INSTALL_BIN_DIR/agy.va39" ]]; then
-  rm -f "$INSTALL_BIN_DIR/agy" "$INSTALL_BIN_DIR/agy.va39"
+if [[ ! -f "$INSTALL_BIN_DIR/agy" || ! -f "$INSTALL_BIN_DIR/agy.bin" ]]; then
+  rm -f "$INSTALL_BIN_DIR/agy" "$INSTALL_BIN_DIR/agy.bin"
   die "Verification failed: binaries not found in $INSTALL_BIN_DIR"
 fi
 ok "Binary found"
@@ -422,9 +373,10 @@ VERSION=""
 if VERSION=$("$INSTALL_BIN_DIR/agy" --version 2>/dev/null); then
   ok "Engine online ($VERSION verified)"
   [[ -n "$AGY_BAK" && -f "$AGY_BAK" ]] && rm -f "$AGY_BAK"
-  [[ -n "$AGY_VA39_BAK" && -f "$AGY_VA39_BAK" ]] && rm -f "$AGY_VA39_BAK"
+  [[ -n "$AGY_BIN_BAK" && -f "$AGY_BIN_BAK" ]] && rm -f "$AGY_BIN_BAK"
+  rm -f "$INSTALL_BIN_DIR/agy.va39" || true
 else
-  rm -f "$INSTALL_BIN_DIR/agy" "$INSTALL_BIN_DIR/agy.va39"
+  rm -f "$INSTALL_BIN_DIR/agy" "$INSTALL_BIN_DIR/agy.bin"
   die "Binaries failed to execute locally. Check dependencies."
 fi
 

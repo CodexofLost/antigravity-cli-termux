@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Antigravity CLI Termux Standalone Binary Builder
-# Fetches/compiles the C bootstrapper and applies VA39 memory patches.
+# Fetches the official android_arm64 binary and compiles the Termux wrapper + stat fix.
 set -Eeuo pipefail
 
 # Enforce execution from the script's directory root
 cd "$(dirname "$0")"
 
 # Configuration and defaults
-MANIFEST_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
+MANIFEST_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json"
 
 # Color definitions
 if [[ -t 1 ]]; then
@@ -31,7 +31,7 @@ show_help() {
   cat <<EOF
 Usage: $(basename "$0") [path_to_upstream_antigravity]
 
-Compiles the native C bootstrapper and applies VA39 memory patches.
+Compiles the native C bootstrapper and packages the official android_arm64 binary.
 
 Arguments:
   [path_to_upstream_antigravity]   Optional. Path to a local raw arm64 binary.
@@ -42,7 +42,7 @@ Environment:
                                    Required if that binary cannot run on this host.
 
 Requirements:
-  - curl, jq, tar, python3
+  - curl, jq, tar
   - native aarch64 Termux clang, or \$ANDROID_NDK_HOME with an aarch64 Android clang
 EOF
 }
@@ -66,7 +66,7 @@ trap cleanup EXIT
 check_prereqs() {
   info "Checking build prerequisites..."
   local missing=()
-  for cmd in curl jq tar python3; do
+  for cmd in curl jq tar; do
     if ! command -v "$cmd" &>/dev/null; then
       missing+=("$cmd")
     fi
@@ -203,58 +203,11 @@ latest_version="${latest_version#v}"
 
 info "Resolved build version: v$latest_version"
 
-# Apply VA39 memory patches to generate bin/agy.va39.
-info "Applying VA39 structural memory allocation patches..."
-python3 - "$UPSTREAM_BIN" "bin/agy.va39" <<'PY'
-import sys, shutil, struct, pathlib
-src = pathlib.Path(sys.argv[1])
-dst = pathlib.Path(sys.argv[2])
-shutil.copyfile(src, dst)
-data = bytearray(dst.read_bytes())
-def get(off): return struct.unpack_from("<I", data, off)[0]
-def put(off, word): struct.pack_into("<I", data, off, word)
-
-word_rewrites = {
-    0xD2C20009: 0xD2C00409, 0xD2C2000A: 0xD2C0040A, 0xF2C20008: 0xF2DFF408,
-    0xF2C20009: 0xF2DFF409, 0xD2C10009: 0xD2C00209, 0xD2C1000A: 0xD2C0020A,
-    0xF2C38008: 0xF2DFF708, 0xF2C38009: 0xF2DFF709, 0x92560A6C: 0x925D0A6C,
-    0x92560A6A: 0x925D0A6A, 0xD2C3000D: 0xD2C0060D, 0xD2C3000C: 0xD2C0060C,
-    0xD2C08008: 0xD2C00108,
-}
-
-ubfx_count = lsl_count = mask_count = mmap_count = faccessat2_count = 0
-limit_16 = len(data) - 15
-limit_8 = len(data) - 7
-limit_4 = len(data) - 3
-
-for off in range(0, limit_4, 4):
-    w = get(off)
-    if (w & 0x7F800000) == 0x53000000:
-        immr, imms = (w >> 16) & 0x3F, (w >> 10) & 0x3F
-        if immr == 42 and imms == 44:
-            put(off, (w & ~((0x3F << 16) | (0x3F << 10))) | (35 << 16) | (37 << 10)); ubfx_count += 1
-        elif immr == 22 and imms == 21:
-            put(off, (w & ~((0x3F << 16) | (0x3F << 10))) | (29 << 16) | (28 << 10)); lsl_count += 1
-    elif w == 0xF2E00029:
-        put(off, 0xD3596129); mmap_count += 1
-    elif w in word_rewrites:
-        put(off, word_rewrites[w])
-
-    if off < limit_8 and w == 0x92D3800A and get(off + 4) == 0xF2E0000A:
-        put(off, 0x9280000A); put(off + 4, 0xD35DFD4A); mask_count += 1
-
-    if off < limit_16 and w == 0xAA1F03E5 and get(off + 4) == 0xAA1F03E6 and get(off + 8) == 0xD28036E0 and (get(off + 12) & 0xFC000000) == 0x94000000:
-        put(off + 8, 0xD2800600); faccessat2_count += 1
-
-dst.write_bytes(data)
-dst.chmod(0o755)
-print(f"Patched parameters: ubfx={ubfx_count}, lsl={lsl_count}, mask={mask_count}, mmap={mmap_count}, faccessat2={faccessat2_count}")
-if ubfx_count == 0 or lsl_count == 0 or mmap_count == 0:
-    print("ERROR: One or more critical VA39 memory layout opcodes were not matched!", file=sys.stderr)
-    print("Upstream binary structure may have changed. Aborting build to prevent generating broken binary.", file=sys.stderr)
-    sys.exit(1)
-PY
-ok "Patched binary generated: bin/agy.va39"
+# Install the official native android_arm64 payload as bin/agy.bin.
+info "Staging native android_arm64 binary as bin/agy.bin..."
+cp "$UPSTREAM_BIN" bin/agy.bin
+chmod 0755 bin/agy.bin
+ok "Native binary staged: bin/agy.bin"
 
 # Compile the native Termux C bootstrapper.
 info "Compiling native Termux C bootstrapper..."

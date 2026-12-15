@@ -48,7 +48,7 @@ jobs:
         id: check_version
         env:
           GH_TOKEN: ${{ github.token }}
-          MANIFEST_URL: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json
+          MANIFEST_URL: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json
           DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
           ./.github/scripts/check-version.sh
@@ -64,7 +64,7 @@ jobs:
         if: steps.check_version.outputs.build_needed == 'true'
         run: |
           echo "Packaging standalone release archive..."
-          tar -czf antigravity-termux-standalone.tar.gz -C bin agy agy.va39 libtermux-stat-fix.so
+          tar -czf antigravity-termux-standalone.tar.gz -C bin agy agy.bin libtermux-stat-fix.so
 
       - name: Upload Standalone Archive to Run Artifacts
         if: steps.check_version.outputs.build_needed == 'true'
@@ -95,8 +95,6 @@ jobs:
         ca-certificates
         curl
         tar
-        glibc
-        glibc-runner
         resolv-conf
       copy-paths: |
         artifact
@@ -132,7 +130,7 @@ jobs:
           bash artifact/install.sh
 
         test -x "$PREFIX/bin/agy"
-        test -x "$PREFIX/bin/agy.va39"
+        test -x "$PREFIX/bin/agy.bin"
         test -f "$PREFIX/lib/libtermux-stat-fix.so"
 
         version_output=$("$PREFIX/bin/agy" --version)
@@ -152,8 +150,6 @@ jobs:
     with:
       packages: |
         ca-certificates
-        glibc
-        glibc-runner
         resolv-conf
         tar
       copy-paths: |
